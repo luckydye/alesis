@@ -3,7 +3,7 @@
  * Shows list of discovered devices or connection status.
  */
 
-export interface V49Device {
+export interface DeviceEntry {
   name: string;
   inputId: string;
   outputId: string;
@@ -12,10 +12,10 @@ export interface V49Device {
 interface DeviceSelectorProps {
   connected: boolean;
   connectedDevice: string | null;
-  devices: V49Device[];
+  devices: DeviceEntry[];
   discovering: boolean;
   onDiscover: () => void;
-  onConnect: (device: V49Device) => void;
+  onConnect: (device: DeviceEntry) => void;
 }
 
 export function DeviceSelector({

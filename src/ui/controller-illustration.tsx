@@ -1,17 +1,64 @@
 /**
- * Procedurally generated illustration of the Alesis V49 controller.
+ * Procedurally generated illustration of the selected controller (V49 or VI49).
  * Shows visual feedback for active controls.
  */
 
-import type { V49Config } from "../model/config.ts";
+import type { ControllerConfig } from "../model/config.ts";
+import type { ModelInfo } from "../model/models.ts";
 
 interface ControllerIllustrationProps {
-  config: V49Config | null;
+  model: ModelInfo;
+  config: ControllerConfig | null;
   activeControl: { type: "knob" | "pad" | "button" | "keys"; index?: number } | null;
   onControlClick?: (type: "knob" | "pad" | "button" | "keys", index?: number) => void;
 }
 
-export function ControllerIllustration({ config, activeControl, onControlClick }: ControllerIllustrationProps) {
+/**
+ * Positions for each model. Knob, pad and button positions are relative to the top section
+ * (which starts at y=40); wheels and keys are absolute.
+ *
+ * V49:  knobs, a 2×4 pad grid and a stack of 4 buttons in one row; wheels + keys below.
+ * VI49: left column with the pitch/mod wheels and the 4×4 pads in front of them; to the right
+ *       a row of 12 knobs over 3 rows of 12 buttons, with the keys underneath.
+ */
+const TOP = 40;
+
+function computeLayout(model: ModelInfo) {
+  const padRows = Math.ceil(model.pads / model.padColumns);
+
+  if (model.knobs > 4) {
+    const right = 210;
+    const spacing = 54;
+    const buttonRows = Math.ceil(model.buttons / 12);
+    const buttonsY = 52;
+    const pads = { x: 20, y: 80, columns: model.padColumns };
+    const keys = { x: right, y: TOP + buttonsY + buttonRows * 16 + 20, keyWidth: (12 * spacing) / 28 };
+    const bottom = Math.max(TOP + pads.y + padRows * 28, keys.y + 65);
+    return {
+      knobs: { x: right, y: 0, spacing },
+      buttons: { x: right, y: buttonsY, columns: 12, colSpacing: spacing, rowSpacing: 16, width: spacing - 8 },
+      pads,
+      wheels: { x: 20, y: TOP },
+      keys,
+      height: bottom + 15,
+    };
+  }
+
+  const keysY = TOP + Math.max(50, padRows * 28, model.buttons * 15) + 20;
+  return {
+    knobs: { x: 40, y: 0, spacing: 45 },
+    buttons: { x: 420, y: 0, columns: 1, colSpacing: 0, rowSpacing: 15, width: 40 },
+    pads: { x: 240, y: 0, columns: model.padColumns },
+    wheels: { x: 20, y: keysY },
+    keys: { x: 60, y: keysY, keyWidth: 28 },
+    height: keysY + 80,
+  };
+}
+
+export function ControllerIllustration({ model, config, activeControl, onControlClick }: ControllerIllustrationProps) {
+  const layout = computeLayout(model);
+  const range = (n: number) => [...Array(n).keys()];
+
   const isActive = (type: string, index: number) =>
     activeControl?.type === type && activeControl?.index === index;
 
@@ -23,28 +70,28 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
 
   return (
     <svg
-      viewBox="0 0 900 200"
+      viewBox={`0 0 900 ${layout.height}`}
       class="w-full h-auto"
       style="filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5))"
     >
       {/* Controller body */}
-      <rect x="5" y="5" width="890" height="190" rx="8" fill="#1a1a1a" stroke="#333" stroke-width="2" />
+      <rect x="5" y="5" width="890" height={layout.height - 10} rx="8" fill="#1a1a1a" stroke="#333" stroke-width="2" />
 
       {/* Brand */}
       <text x="450" y="25" text-anchor="middle" fill="#4a5568" font-size="12" font-weight="bold" font-family="sans-serif">
-        ALESIS V49
+        {model.name.toUpperCase()}
       </text>
 
       {/* Top section: Knobs, Pads, Buttons in a row */}
-      <g transform="translate(0, 40)">
+      <g transform={`translate(0, ${TOP})`}>
         {/* Knobs - left */}
-        <g transform="translate(40, 0)">
-          {[0, 1, 2, 3].map((i) => {
+        <g transform={`translate(${layout.knobs.x}, ${layout.knobs.y})`}>
+          {range(model.knobs).map((i) => {
             const active = isActive("knob", i);
             return (
               <g
                 key={i}
-                transform={`translate(${i * 45}, 0)`}
+                transform={`translate(${i * layout.knobs.spacing}, 0)`}
                 onClick={() => handleClick("knob", i)}
                 class="cursor-pointer"
               >
@@ -81,12 +128,12 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
           })}
         </g>
 
-        {/* Pads - center (2x4 compact) */}
-        <g transform="translate(240, 0)">
-          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+        {/* Pads - grid, pad 1 top-left (VI49 default notes: top row 48-51, bottom row 36-39) */}
+        <g transform={`translate(${layout.pads.x}, ${layout.pads.y})`}>
+          {range(model.pads).map((i) => {
             const active = isActive("pad", i);
-            const row = Math.floor(i / 4);
-            const col = i % 4;
+            const row = Math.floor(i / layout.pads.columns);
+            const col = i % layout.pads.columns;
             return (
               <g
                 key={i}
@@ -121,21 +168,23 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
           })}
         </g>
 
-        {/* Buttons - right (vertical stack) */}
-        <g transform="translate(420, 0)">
-          {[0, 1, 2, 3].map((i) => {
+        {/* Buttons - vertical stack (V49) or grid under the knobs (VI49) */}
+        <g transform={`translate(${layout.buttons.x}, ${layout.buttons.y})`}>
+          {range(model.buttons).map((i) => {
             const active = isActive("button", i);
+            const col = i % layout.buttons.columns;
+            const row = Math.floor(i / layout.buttons.columns);
             return (
               <g
                 key={i}
-                transform={`translate(0, ${i * 15})`}
+                transform={`translate(${col * layout.buttons.colSpacing}, ${row * layout.buttons.rowSpacing})`}
                 onClick={() => handleClick("button", i)}
                 class="cursor-pointer"
               >
                 <rect
                   x="0"
                   y="0"
-                  width="40"
+                  width={layout.buttons.width}
                   height="12"
                   rx="2"
                   fill={active ? "#22c55e" : "#2d3748"}
@@ -144,7 +193,7 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
                   class="transition-all duration-300 hover:brightness-125"
                 />
                 <text
-                  x="20"
+                  x={layout.buttons.width / 2}
                   y="9"
                   text-anchor="middle"
                   fill={active ? "#fff" : "#718096"}
@@ -160,9 +209,9 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
       </g>
 
       {/* Bottom section: Wheels + Keyboard */}
-      <g transform="translate(20, 120)">
-        {/* Pitch/Mod wheels - LEFT of keys */}
-        <g transform="translate(0, 0)">
+      <g>
+        {/* Pitch/Mod wheels */}
+        <g transform={`translate(${layout.wheels.x}, ${layout.wheels.y})`}>
           {/* Pitch wheel */}
           <rect x="0" y="10" width="12" height="55" rx="2" fill="#2d3748" stroke="#4a5568" stroke-width="1" />
           <rect x="1.5" y="30" width="9" height="12" rx="1" fill="#718096" />
@@ -174,9 +223,9 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
           <text x="22" y="70" text-anchor="middle" fill="#718096" font-size="7">MW</text>
         </g>
 
-        {/* Keyboard - starts after wheels */}
+        {/* Keyboard */}
         <g
-          transform="translate(40, 0)"
+          transform={`translate(${layout.keys.x}, ${layout.keys.y})`}
           onClick={() => handleClick("keys")}
           class="cursor-pointer"
         >
@@ -186,9 +235,9 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
             return (
               <rect
                 key={i}
-                x={i * 28}
+                x={i * layout.keys.keyWidth}
                 y="0"
-                width="27"
+                width={layout.keys.keyWidth - 1}
                 height="65"
                 rx="2"
                 fill={active ? "#fbbf24" : "#e5e7eb"}
@@ -206,9 +255,9 @@ export function ControllerIllustration({ config, activeControl, onControlClick }
             return (
               <rect
                 key={i}
-                x={i * 28 + 20}
+                x={i * layout.keys.keyWidth + layout.keys.keyWidth * 0.72}
                 y="0"
-                width="14"
+                width={layout.keys.keyWidth * 0.5}
                 height="38"
                 rx="1"
                 fill={active ? "#d97706" : "#1f2937"}

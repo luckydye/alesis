@@ -1,13 +1,16 @@
 /**
- * Main entry point for Alesis V49 browser editor.
+ * Main entry point for the Alesis V49 / VI49 browser editor.
  * Initializes MIDI, state, and UI.
  */
 
-import { render, h, createRef } from "preact";
-import { App } from "./ui/app.tsx";
-import { V49State } from "./model/state.ts";
+import { render, createRef } from "preact";
+import { App, type SendProgress } from "./ui/app.tsx";
+import { ControllerState } from "./model/state.ts";
 import { parseV49Config, encodeV49Config } from "./model/config.ts";
-import { requestMidiAccess, discoverV49Devices } from "./midi/device.ts";
+import { encodeVI49Program, parseVI49Program, VI49_PROGRAM_SIZE } from "./model/vi49.ts";
+import { defaultConfig } from "./model/program-file.ts";
+import type { ModelInfo } from "./model/models.ts";
+import { requestMidiAccess, discoverDevices, type MidiDevice } from "./midi/device.ts";
 import {
   createQueryMessage,
   createSetMessage,
@@ -17,19 +20,20 @@ import {
   extractPayload,
 } from "./midi/sysex.ts";
 import { CMD_CONFIG_REPLY } from "./midi/protocol.ts";
+import { createProgramWrites, sendPaced, readProgram } from "./midi/vi49-protocol.ts";
 import type { MidiLogEntry } from "./ui/midi-log.tsx";
-import type { V49Device } from "./ui/device-selector.tsx";
+import type { DeviceEntry } from "./ui/device-selector.tsx";
 
-const appState = new V49State();
-let midiInput: MIDIInput | null = null;
-let midiOutput: MIDIOutput | null = null;
+const appState = new ControllerState();
+let connection: MidiDevice | null = null;
 const appRef = createRef<App>();
 
 function addLogEntry(entry: MidiLogEntry): void {
-  const app = appRef.current;
-  if (app) {
-    app.addLogEntry(entry);
-  }
+  appRef.current?.addLogEntry(entry);
+}
+
+function logOut(output: MIDIOutput, data: Uint8Array): void {
+  addLogEntry({ timestamp: Date.now(), direction: "out", type: "sysex", port: output.name || "Unknown", data });
 }
 
 function classifyMessage(data: Uint8Array): "sysex" | "note" | "cc" | "other" {
@@ -40,84 +44,115 @@ function classifyMessage(data: Uint8Array): "sysex" | "note" | "cc" | "other" {
   return "other";
 }
 
-async function handleDiscover(): Promise<V49Device[]> {
+async function handleDiscover(model: ModelInfo): Promise<DeviceEntry[]> {
   const access = await requestMidiAccess();
-  const devices = discoverV49Devices(access);
-
-  return devices.map((d) => ({
+  return discoverDevices(access, model).map((d) => ({
     name: d.name,
     inputId: d.input.id,
     outputId: d.output.id,
   }));
 }
 
-async function handleConnect(device: V49Device): Promise<void> {
-  const access = await requestMidiAccess();
-  const devices = discoverV49Devices(access);
+function handleDisconnect(): void {
+  if (connection) {
+    connection.input.onmidimessage = null;
+    if (connection.activityInput) connection.activityInput.onmidimessage = null;
+    connection = null;
+  }
+  appState.clear();
+}
 
-  const selectedDevice = devices.find((d) => d.input.id === device.inputId);
-  if (!selectedDevice) {
-    throw new Error("Selected device not found");
+async function handleConnect(model: ModelInfo, device: DeviceEntry): Promise<void> {
+  const access = await requestMidiAccess();
+  const selected = discoverDevices(access, model).find(
+    (d) => d.input.id === device.inputId && d.output.id === device.outputId
+  );
+  if (!selected) {
+    throw new Error(`${device.name} is no longer available. Reconnect it and discover again.`);
   }
 
-  midiInput = selectedDevice.input;
-  midiOutput = selectedDevice.output;
+  handleDisconnect();
+  connection = selected;
 
-  selectedDevice.input.onmidimessage = (event) => {
+  const logIncoming = (port: MIDIInput) => (event: MIDIMessageEvent) => {
     const data = event.data;
-    const entry: MidiLogEntry = {
-      timestamp: Date.now(),
-      direction: "in",
-      type: classifyMessage(data),
-      port: selectedDevice.input.name || "Unknown",
-      data,
-    };
+    if (!data) return;
+    addLogEntry({ timestamp: Date.now(), direction: "in", type: classifyMessage(data), port: port.name || "Unknown", data });
+    return data;
+  };
 
-    addLogEntry(entry);
+  // The playing port (VI49 "VI49 Out") only feeds the log and control highlighting.
+  if (selected.activityInput) {
+    selected.activityInput.onmidimessage = logIncoming(selected.activityInput);
+  }
 
-    if (!isSysExMessage(data)) return;
-    if (!isAlesisMessage(data)) return;
-
-    const cmd = extractCommand(data);
-    if (cmd === CMD_CONFIG_REPLY) {
-      const payload = extractPayload(data);
-      const config = parseV49Config(payload);
-      appState.setConfig(config);
+  const logSysexPort = logIncoming(selected.input);
+  selected.input.onmidimessage = (event) => {
+    const data = logSysexPort(event);
+    // The V49 answers a config query with one reply. VI49 reads are handled by readProgram().
+    if (!data || model.id !== "v49" || !isSysExMessage(data) || !isAlesisMessage(data)) return;
+    if (extractCommand(data) === CMD_CONFIG_REPLY) {
+      appState.setConfig(parseV49Config(extractPayload(data)));
     }
   };
 
-  const queryMsg = createQueryMessage();
-  addLogEntry({
-    timestamp: Date.now(),
-    direction: "out",
-    type: "sysex",
-    port: selectedDevice.output.name || "Unknown",
-    data: queryMsg,
-  });
-  selectedDevice.output.send(queryMsg);
+  if (model.id === "v49") {
+    const query = createQueryMessage();
+    logOut(selected.output, query);
+    selected.output.send(query);
+  }
+  // Models with slots are read by the app right after connecting (handleReadFromDevice).
 }
 
-async function handleSendToDevice(): Promise<void> {
-  if (!midiOutput) {
-    throw new Error("MIDI output not initialized");
+/** Reads a slot (VI49) or re-queries the config (V49) into the editor. */
+async function handleReadFromDevice(
+  model: ModelInfo,
+  slot: number,
+  onProgress: (p: SendProgress) => void
+): Promise<void> {
+  if (!connection) {
+    throw new Error("Not connected to a device");
   }
+  if (model.id !== "vi49") {
+    const query = createQueryMessage();
+    logOut(connection.output, query);
+    connection.output.send(query);
+    return;
+  }
+  const program = await readProgram(connection.input, connection.output, slot, VI49_PROGRAM_SIZE, {
+    onProgress: (sent, total) => onProgress({ sent, total }),
+  });
+  appState.setConfig(parseVI49Program(program));
+}
 
+function handleLoadDefault(model: ModelInfo): void {
+  const config = defaultConfig(model.id);
+  if (config) appState.setConfig(config);
+}
+
+async function handleSendToDevice(
+  model: ModelInfo,
+  slot: number,
+  onProgress: (p: SendProgress) => void
+): Promise<void> {
+  if (!connection) {
+    throw new Error("Not connected to a device");
+  }
   if (!appState.config) {
     throw new Error("No configuration to send");
   }
+  const { output } = connection;
 
-  const payload = encodeV49Config(appState.config);
-  const msg = createSetMessage(payload);
+  if (model.id === "vi49") {
+    const writes = createProgramWrites(slot, encodeVI49Program(appState.config));
+    logOut(output, writes[0]!);
+    await sendPaced(output, writes, { onProgress: (sent, total) => onProgress({ sent, total }) });
+    return;
+  }
 
-  addLogEntry({
-    timestamp: Date.now(),
-    direction: "out",
-    type: "sysex",
-    port: midiOutput.name || "Unknown",
-    data: msg,
-  });
-
-  midiOutput.send(msg);
+  const msg = createSetMessage(encodeV49Config(appState.config));
+  logOut(output, msg);
+  output.send(msg);
 }
 
 const root = document.getElementById("root");
@@ -131,7 +166,10 @@ render(
     state={appState}
     onDiscover={handleDiscover}
     onConnect={handleConnect}
+    onDisconnect={handleDisconnect}
     onSendToDevice={handleSendToDevice}
+    onReadFromDevice={handleReadFromDevice}
+    onLoadDefault={handleLoadDefault}
   />,
   root
 );

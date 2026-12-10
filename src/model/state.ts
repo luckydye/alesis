@@ -1,8 +1,8 @@
 /**
- * Application state management for V49 configuration.
+ * Application state management for the controller configuration (any model).
  *
  * Usage:
- *   const state = new V49State();
+ *   const state = new ControllerState();
  *
  *   // Subscribe to changes
  *   const unsubscribe = state.subscribe((config) => {
@@ -21,7 +21,7 @@
  */
 
 import type {
-  V49Config,
+  ControllerConfig,
   KnobConfig,
   PadConfig,
   ButtonConfig,
@@ -29,16 +29,38 @@ import type {
   PitchWheelConfig,
   ModWheelConfig,
   SustainConfig,
+  MidiChannel,
 } from "./config.ts";
 
-export type StateListener = (config: V49Config) => void;
+/**
+ * The channel shared by every control (pads only when `includePads`), or null when they differ.
+ */
+export function sharedChannel(config: ControllerConfig, includePads: boolean): MidiChannel | null {
+  const channels = [
+    config.keys.channel,
+    config.pitchWheel.channel,
+    config.modWheel.channel,
+    config.sustain.channel,
+    ...config.knobs.map((k) => k.channel),
+    ...config.buttons.map((b) => b.channel),
+    ...(includePads ? config.pads.map((p) => p.channel) : []),
+  ];
+  return channels.every((c) => c === channels[0]) ? channels[0]! : null;
+}
 
-export class V49State {
-  config: V49Config | null = null;
+export type StateListener = (config: ControllerConfig | null) => void;
+
+export class ControllerState {
+  config: ControllerConfig | null = null;
   listeners = new Set<StateListener>();
 
-  setConfig(config: V49Config): void {
+  setConfig(config: ControllerConfig): void {
     this.config = config;
+    this.notifyListeners();
+  }
+
+  clear(): void {
+    this.config = null;
     this.notifyListeners();
   }
 
@@ -107,6 +129,24 @@ export class V49State {
     this.notifyListeners();
   }
 
+  /** Puts the keys, wheels, sustain, knobs and buttons (and optionally the pads) on one channel. */
+  setAllChannels(channel: MidiChannel, includePads: boolean): void {
+    if (!this.config) {
+      throw new Error("Config not initialized");
+    }
+    const c = this.config;
+    c.keys = { ...c.keys, channel };
+    c.pitchWheel = { ...c.pitchWheel, channel };
+    c.modWheel = { ...c.modWheel, channel };
+    c.sustain = { ...c.sustain, channel };
+    c.knobs = c.knobs.map((k) => ({ ...k, channel }));
+    c.buttons = c.buttons.map((b) => ({ ...b, channel }));
+    if (includePads) {
+      c.pads = c.pads.map((p) => ({ ...p, channel }));
+    }
+    this.notifyListeners();
+  }
+
   subscribe(listener: StateListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -115,7 +155,6 @@ export class V49State {
   }
 
   notifyListeners(): void {
-    if (!this.config) return;
     for (const listener of this.listeners) {
       listener(this.config);
     }

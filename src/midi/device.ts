@@ -1,12 +1,13 @@
 /**
- * MIDI device enumeration and connection for Alesis V49.
+ * MIDI device enumeration for the supported Alesis models.
  *
  * Usage:
  *   const access = await requestMidiAccess();
- *   const { input, output } = findV49Device(access);
- *   setupMessageHandler(input, (data) => console.log("Received:", data));
- *   output.send(queryMessage);
+ *   const devices = discoverDevices(access, MODELS.vi49);
+ *   devices[0].output.send(message);
  */
+
+import type { ModelInfo } from "../model/models.ts";
 
 export async function requestMidiAccess(): Promise<MIDIAccess> {
   if (!navigator.requestMIDIAccess) {
@@ -18,77 +19,68 @@ export async function requestMidiAccess(): Promise<MIDIAccess> {
 
 export interface MidiDevice {
   name: string;
+  /** SysEx in/out (the EDITOR port on models that have one). */
   input: MIDIInput;
   output: MIDIOutput;
+  /** The playing port's input, on models with a separate editor port: notes/CCs for highlighting. */
+  activityInput?: MIDIInput;
 }
 
-export function discoverV49Devices(access: MIDIAccess): MidiDevice[] {
+/**
+ * Reduces a port name to the device name, so a device's input and output pair up:
+ *   "VI49 In" / "VI49 Out"          → "VI49"   (Linux/some macOS drivers)
+ *   "MIDIIN2 (VI49)" / "MIDIOUT2 (VI49)" → "VI49" (Windows extra ports)
+ *   "VI49"                           → "VI49"   (macOS)
+ */
+export function normalizePortName(name: string): string {
+  return name
+    .replace(/^MIDI(IN|OUT)\d*\s*\((.*)\)$/i, "$2")
+    .replace(/\s+(In|Out|Input|Output)(\s+\d+)?$/i, "")
+    .replace(/^\d+-\s*/, "") // Windows "2- VI49"
+    .trim();
+}
+
+export function discoverDevices(access: MIDIAccess, model: ModelInfo): MidiDevice[] {
+  const matches = (port: MIDIPort) => port.state !== "disconnected" && model.portPattern.test(port.name ?? "");
+  const inputs = [...access.inputs.values()].filter(matches);
+  const outputs = [...access.outputs.values()].filter(matches);
+
   const devices: MidiDevice[] = [];
-  const inputs = new Map<string, MIDIInput>();
-  const outputs = new Map<string, MIDIOutput>();
+  const unpairedOutputs = new Set(outputs);
 
-  function normalizeDeviceName(name: string): string {
-    return name.replace(/\s+(In|Out)$/i, "").trim();
-  }
-
-  for (const port of access.inputs.values()) {
-    if (port.name?.includes("V49")) {
-      const baseName = normalizeDeviceName(port.name);
-      inputs.set(baseName, port);
-    }
-  }
-
-  for (const port of access.outputs.values()) {
-    if (port.name?.includes("V49")) {
-      const baseName = normalizeDeviceName(port.name);
-      outputs.set(baseName, port);
-    }
-  }
-
-  for (const [baseName, input] of inputs) {
-    const output = outputs.get(baseName);
+  for (const input of inputs) {
+    const base = normalizePortName(input.name ?? "");
+    const output = [...unpairedOutputs].find((o) => normalizePortName(o.name ?? "") === base);
     if (output) {
-      devices.push({
-        name: baseName,
-        input,
-        output,
-      });
+      unpairedOutputs.delete(output);
+      devices.push({ name: base, input, output });
     }
   }
 
-  return devices;
+  // Exactly one port each way left over with names that don't normalize the same: still one device.
+  const unpairedInputs = inputs.filter((i) => !devices.some((d) => d.input === i));
+  if (unpairedInputs.length === 1 && unpairedOutputs.size === 1) {
+    const input = unpairedInputs[0]!;
+    devices.push({ name: normalizePortName(input.name ?? model.name), input, output: [...unpairedOutputs][0]! });
+  }
+
+  return preferEditorPorts(devices, model);
 }
 
-export function findV49Device(access: MIDIAccess): { input: MIDIInput; output: MIDIOutput } {
-  let input: MIDIInput | null = null;
-  let output: MIDIOutput | null = null;
+/**
+ * On models with an editor port, list one entry per keyboard: its editor port pair, with the
+ * playing port attached as `activityInput`. If no editor port is visible (e.g. Windows names
+ * the second port "MIDIIN2 (VI49)", or the sniffer's dummy only has "VI49"), list everything.
+ */
+function preferEditorPorts(devices: MidiDevice[], model: ModelInfo): MidiDevice[] {
+  const pattern = model.editorPortPattern;
+  if (!pattern) return devices;
+  const editors = devices.filter((d) => pattern.test(d.name));
+  if (editors.length === 0) return devices;
 
-  for (const port of access.inputs.values()) {
-    if (port.name?.includes("V49 Out")) {
-      input = port;
-      break;
-    }
-  }
-
-  for (const port of access.outputs.values()) {
-    if (port.name?.includes("V49 In")) {
-      output = port;
-      break;
-    }
-  }
-
-  if (!input || !output) {
-    throw new Error("Alesis V49 not found. Please connect the device via USB.");
-  }
-
-  return { input, output };
-}
-
-export function setupMessageHandler(
-  input: MIDIInput,
-  onMessage: (data: Uint8Array) => void
-): void {
-  input.onmidimessage = (event) => {
-    onMessage(event.data);
-  };
+  return editors.map((editor) => {
+    const playingName = editor.name.replace(/\s*EDITOR\b/i, "").trim();
+    const playing = devices.find((d) => d !== editor && d.name === playingName);
+    return { ...editor, name: playingName || editor.name, activityInput: playing?.input };
+  });
 }
