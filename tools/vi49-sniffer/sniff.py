@@ -251,7 +251,7 @@ def cmd_read(args):
                         hi, lo, val = f["payload"]
                         values.setdefault((hi << 7) | lo, val)
 
-            for attempt in range(3):
+            for attempt in range(5):
                 missing = [a for a in range(385) if a not in values]
                 if not missing:
                     break

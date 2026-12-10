@@ -6,7 +6,7 @@
 import { Component } from "preact";
 import { ErrorBoundary } from "./error-boundary.tsx";
 import { DeviceSelector, type DeviceEntry } from "./device-selector.tsx";
-import { KeysEditor, KnobEditor, PadEditor, ButtonEditor } from "./controls.tsx";
+import { KeysEditor, SustainEditor, PitchWheelEditor, ModWheelEditor, KnobEditor, PadEditor, ButtonEditor } from "./controls.tsx";
 import { MidiStatus } from "./midi-status.tsx";
 import type { MidiLogEntry } from "./midi-log.tsx";
 import { ControllerIllustration } from "./controller-illustration.tsx";
@@ -28,7 +28,7 @@ interface AppProps {
   onLoadDefault: (model: ModelInfo) => void;
 }
 
-type ControlType = "knob" | "pad" | "button" | "keys";
+type ControlType = "knob" | "pad" | "button" | "keys" | "sustain" | "pitchwheel" | "modwheel";
 
 interface AppState {
   model: ModelInfo | null;
@@ -253,6 +253,18 @@ export class App extends Component<AppProps, AppState> {
     if (entry.direction === "in" && entry.type === "cc" && this.state.config) {
       const cc = entry.data[1];
 
+      const modWheel = this.state.config.modWheel;
+      if (modWheel.cc === cc && modWheel.channel === (entry.data[0]! & 0x0f)) {
+        this.setActiveControl("modwheel");
+        return;
+      }
+
+      const sustain = this.state.config.sustain;
+      if (sustain.cc === cc && sustain.channel === (entry.data[0]! & 0x0f)) {
+        this.setActiveControl("sustain");
+        return;
+      }
+
       const knobIndex = this.state.config.knobs.findIndex((k) => k.mode === "cc" && k.cc === cc);
       if (knobIndex !== -1) {
         this.setActiveControl("knob", knobIndex);
@@ -272,6 +284,11 @@ export class App extends Component<AppProps, AppState> {
         this.setActiveControl("button", buttonIndex);
         return;
       }
+    }
+
+    if (entry.direction === "in" && (entry.data[0]! & 0xf0) === 0xe0) {
+      this.setActiveControl("pitchwheel");
+      return;
     }
 
     if (entry.direction === "in" && entry.type === "note" && this.state.config) {
@@ -299,7 +316,7 @@ export class App extends Component<AppProps, AppState> {
   };
 
   handleControlClick = (type: ControlType, index?: number) => {
-    const elementId = type === "keys" ? "keys-editor" : `${type}-${index}`;
+    const elementId = index === undefined ? `${type}-editor` : `${type}-${index}`;
     const element = document.getElementById(elementId);
     if (element) {
       element.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -548,6 +565,43 @@ export class App extends Component<AppProps, AppState> {
                       config={config.keys}
                       active={activeControl?.type === "keys"}
                       onUpdate={(updates) => state.updateKeys(updates)}
+                    />
+                  </div>
+                </section>
+
+                <section class="flex-none">
+                  <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-lg font-semibold text-gray-200 pr-6">Wheels</h2>
+                    <span class="text-xs text-gray-500">Pitch & Mod</span>
+                  </div>
+                  <div class="flex gap-4">
+                    <div id="pitchwheel-editor">
+                      <PitchWheelEditor
+                        config={config.pitchWheel}
+                        active={activeControl?.type === "pitchwheel"}
+                        onUpdate={(updates) => state.updatePitchWheel(updates)}
+                      />
+                    </div>
+                    <div id="modwheel-editor">
+                      <ModWheelEditor
+                        config={config.modWheel}
+                        active={activeControl?.type === "modwheel"}
+                        onUpdate={(updates) => state.updateModWheel(updates)}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <section class="flex-none">
+                  <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-lg font-semibold text-gray-200 pr-6">Pedal</h2>
+                    <span class="text-xs text-gray-500">Sustain input</span>
+                  </div>
+                  <div id="sustain-editor">
+                    <SustainEditor
+                      config={config.sustain}
+                      active={activeControl?.type === "sustain"}
+                      onUpdate={(updates) => state.updateSustain(updates)}
                     />
                   </div>
                 </section>

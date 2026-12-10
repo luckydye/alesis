@@ -119,7 +119,7 @@ export function parseParamReadReply(data: Uint8Array): { address: number; value:
 
 /**
  * Reads `size` bytes of a slot. Requests are paced with Web MIDI timestamps; replies are matched
- * by address, and addresses that got no reply are requested again (up to `attempts` rounds).
+ * by address, and addresses that got no reply are requested again (up to `attempts` rounds, default 5).
  * Only one read may run at a time: replies carry no slot number.
  */
 export async function readProgram(
@@ -142,7 +142,7 @@ export async function readProgram(
 
   input.addEventListener("midimessage", onMessage);
   try {
-    for (let attempt = 0; attempt < (options.attempts ?? 3) && received < size; attempt++) {
+    for (let attempt = 0; attempt < (options.attempts ?? 5) && received < size; attempt++) {
       const missing = [...values.keys()].filter((a) => values[a] === undefined);
       const start = performance.now() + 20;
       missing.forEach((a, i) => output.send(createParamRead(slot, a), start + i * VI49_READ_INTERVAL_MS));

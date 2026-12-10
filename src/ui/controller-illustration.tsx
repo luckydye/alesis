@@ -9,8 +9,8 @@ import type { ModelInfo } from "../model/models.ts";
 interface ControllerIllustrationProps {
   model: ModelInfo;
   config: ControllerConfig | null;
-  activeControl: { type: "knob" | "pad" | "button" | "keys"; index?: number } | null;
-  onControlClick?: (type: "knob" | "pad" | "button" | "keys", index?: number) => void;
+  activeControl: { type: "knob" | "pad" | "button" | "keys" | "sustain" | "pitchwheel" | "modwheel"; index?: number } | null;
+  onControlClick?: (type: "knob" | "pad" | "button" | "keys" | "sustain" | "pitchwheel" | "modwheel", index?: number) => void;
 }
 
 /**
@@ -62,7 +62,7 @@ export function ControllerIllustration({ model, config, activeControl, onControl
   const isActive = (type: string, index: number) =>
     activeControl?.type === type && activeControl?.index === index;
 
-  const handleClick = (type: "knob" | "pad" | "button" | "keys", index?: number) => {
+  const handleClick = (type: "knob" | "pad" | "button" | "keys" | "sustain" | "pitchwheel" | "modwheel", index?: number) => {
     if (onControlClick) {
       onControlClick(type, index);
     }
@@ -212,15 +212,29 @@ export function ControllerIllustration({ model, config, activeControl, onControl
       <g>
         {/* Pitch/Mod wheels */}
         <g transform={`translate(${layout.wheels.x}, ${layout.wheels.y})`}>
-          {/* Pitch wheel */}
-          <rect x="0" y="10" width="12" height="55" rx="2" fill="#2d3748" stroke="#4a5568" stroke-width="1" />
-          <rect x="1.5" y="30" width="9" height="12" rx="1" fill="#718096" />
-          <text x="6" y="70" text-anchor="middle" fill="#718096" font-size="7">PW</text>
-
-          {/* Mod wheel */}
-          <rect x="16" y="10" width="12" height="55" rx="2" fill="#2d3748" stroke="#4a5568" stroke-width="1" />
-          <rect x="17.5" y="30" width="9" height="12" rx="1" fill="#718096" />
-          <text x="22" y="70" text-anchor="middle" fill="#718096" font-size="7">MW</text>
+          {(["pitchwheel", "modwheel"] as const).map((type, i) => {
+            const active = activeControl?.type === type;
+            const x = i * 16;
+            return (
+              <g key={type} onClick={() => handleClick(type)} class="cursor-pointer">
+                <rect
+                  x={x}
+                  y="10"
+                  width="12"
+                  height="55"
+                  rx="2"
+                  fill={active ? "#f59e0b" : "#2d3748"}
+                  stroke={active ? "#d97706" : "#4a5568"}
+                  stroke-width="1"
+                  class="transition-all duration-300 hover:brightness-125"
+                />
+                <rect x={x + 1.5} y="30" width="9" height="12" rx="1" fill={active ? "#fff" : "#718096"} />
+                <text x={x + 6} y="70" text-anchor="middle" fill={active ? "#d97706" : "#718096"} font-size="7">
+                  {type === "pitchwheel" ? "PW" : "MW"}
+                </text>
+              </g>
+            );
+          })}
         </g>
 
         {/* Keyboard */}

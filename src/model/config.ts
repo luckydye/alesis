@@ -41,7 +41,9 @@ export interface ModWheelConfig {
 
 export interface SustainConfig {
   cc: MidiValue;
+  /** Value sent when the pedal is pressed (named min for file compatibility; default 127). */
   min: MidiValue;
+  /** Value sent when the pedal is released (named max for file compatibility; default 0). */
   max: MidiValue;
   channel: MidiChannel;
 }
