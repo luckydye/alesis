@@ -5,6 +5,9 @@
 
 import type {
   KeysConfig,
+  SustainConfig,
+  PitchWheelConfig,
+  ModWheelConfig,
   KnobConfig,
   PadConfig,
   ButtonConfig,
@@ -369,6 +372,180 @@ export function ButtonEditor({ index, config, active, onUpdate }: ButtonEditorPr
             ))}
           </select>
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface SustainEditorProps {
+  config: SustainConfig;
+  active?: boolean;
+  onUpdate: (updates: Partial<SustainConfig>) => void;
+}
+
+/**
+ * Sustain pedal. The model's `min`/`max` hold the values sent when the pedal is pressed and
+ * released (device order: cc, pressed, released, channel; default 127 / 0).
+ */
+export function SustainEditor({ config, active, onUpdate }: SustainEditorProps) {
+  const input =
+    "w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-sm text-gray-200 focus:border-blue-500 focus:outline-none";
+  return (
+    <div
+      class={`border rounded-lg p-3 transition-all ${
+        active
+          ? "border-amber-500 bg-amber-950 shadow-lg shadow-amber-500/50"
+          : "border-gray-700 bg-gray-800 hover:border-gray-600"
+      }`}
+    >
+      <h3 class="font-semibold mb-2 text-sm text-gray-200">Sustain Pedal</h3>
+
+      <div class="space-y-2">
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">CC Number</label>
+          <input
+            type="number"
+            min="0"
+            max="127"
+            class={input}
+            value={config.cc}
+            onChange={(e) => onUpdate({ cc: parseInt(e.currentTarget.value) })}
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Pressed</label>
+            <input
+              type="number"
+              min="0"
+              max="127"
+              class={input}
+              value={config.min}
+              onChange={(e) => onUpdate({ min: parseInt(e.currentTarget.value) })}
+            />
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Released</label>
+            <input
+              type="number"
+              min="0"
+              max="127"
+              class={input}
+              value={config.max}
+              onChange={(e) => onUpdate({ max: parseInt(e.currentTarget.value) })}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Channel</label>
+          <select
+            class={input}
+            value={config.channel}
+            onChange={(e) => onUpdate({ channel: parseInt(e.currentTarget.value) as MidiChannel })}
+          >
+            {[...Array(16)].map((_, i) => (
+              <option key={i} value={i}>
+                {i + 1}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const fieldClass =
+  "w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-sm text-gray-200 focus:border-blue-500 focus:outline-none";
+
+const cardClass = (active?: boolean) =>
+  `border rounded-lg p-3 transition-all ${
+    active ? "border-amber-500 bg-amber-950 shadow-lg shadow-amber-500/50" : "border-gray-700 bg-gray-800 hover:border-gray-600"
+  }`;
+
+function ChannelField({ value, onChange }: { value: MidiChannel; onChange: (channel: MidiChannel) => void }) {
+  return (
+    <div>
+      <label class="block text-xs text-gray-400 mb-1">Channel</label>
+      <select class={fieldClass} value={value} onChange={(e) => onChange(parseInt(e.currentTarget.value) as MidiChannel)}>
+        {[...Array(16)].map((_, i) => (
+          <option key={i} value={i}>
+            {i + 1}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+interface PitchWheelEditorProps {
+  config: PitchWheelConfig;
+  active?: boolean;
+  onUpdate: (updates: Partial<PitchWheelConfig>) => void;
+}
+
+/** Pitch wheel: always sends pitch bend, only the channel is configurable. */
+export function PitchWheelEditor({ config, active, onUpdate }: PitchWheelEditorProps) {
+  return (
+    <div class={cardClass(active)}>
+      <h3 class="font-semibold mb-2 text-sm text-gray-200">Pitch Wheel</h3>
+      <div class="space-y-2">
+        <p class="text-xs text-gray-500 w-28">Sends pitch bend.</p>
+        <ChannelField value={config.channel} onChange={(channel) => onUpdate({ channel })} />
+      </div>
+    </div>
+  );
+}
+
+interface ModWheelEditorProps {
+  config: ModWheelConfig;
+  active?: boolean;
+  onUpdate: (updates: Partial<ModWheelConfig>) => void;
+}
+
+export function ModWheelEditor({ config, active, onUpdate }: ModWheelEditorProps) {
+  return (
+    <div class={cardClass(active)}>
+      <h3 class="font-semibold mb-2 text-sm text-gray-200">Mod Wheel</h3>
+      <div class="space-y-2">
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">CC Number</label>
+          <input
+            type="number"
+            min="0"
+            max="127"
+            class={fieldClass}
+            value={config.cc}
+            onChange={(e) => onUpdate({ cc: parseInt(e.currentTarget.value) })}
+          />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Min</label>
+            <input
+              type="number"
+              min="0"
+              max="127"
+              class={fieldClass}
+              value={config.min}
+              onChange={(e) => onUpdate({ min: parseInt(e.currentTarget.value) })}
+            />
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Max</label>
+            <input
+              type="number"
+              min="0"
+              max="127"
+              class={fieldClass}
+              value={config.max}
+              onChange={(e) => onUpdate({ max: parseInt(e.currentTarget.value) })}
+            />
+          </div>
+        </div>
+        <ChannelField value={config.channel} onChange={(channel) => onUpdate({ channel })} />
       </div>
     </div>
   );
