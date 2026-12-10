@@ -20,3 +20,30 @@ tasks:
     desc: "Create a production build"
     deps: [setup]
     cmd: bun run build
+
+  sniff:
+    desc: "Run the dummy VI49 device for the official editor (pass extra flags after --)"
+    dir: tools/vi49-sniffer
+    interactive: true
+    cmd: uv run sniff.py listen {{.CLI_ARGS}}
+
+  sniff:dump:
+    desc: "Query a real, plugged-in VI49 and save its replies"
+    dir: tools/vi49-sniffer
+    cmd: uv run sniff.py dump {{.CLI_ARGS}}
+
+  sniff:diff:
+    desc: "Diff config sends in a capture: task sniff:diff -- captures/<session>.jsonl"
+    dir: tools/vi49-sniffer
+    cmd: uv run sniff.py diff {{.CLI_ARGS}}
+
+  sniff:monitor:
+    desc: "Listen-only on the real VI49 while the official editor talks to it"
+    dir: tools/vi49-sniffer
+    interactive: true
+    cmd: uv run sniff.py monitor {{.CLI_ARGS}}
+
+  sniff:read:
+    desc: "Back up VI49 program slots to JSON (task sniff:read -- --slot 1,2)"
+    dir: tools/vi49-sniffer
+    cmd: uv run sniff.py read {{.CLI_ARGS}}
